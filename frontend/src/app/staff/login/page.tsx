@@ -7,5 +7,7 @@ export default async function StaffLoginPage({
   searchParams,
 }: PageProps<"/staff/login">) {
   const { role } = await searchParams;
-  return <StaffLoginForm initialRole={role === "doctor" ? "doctor" : "admin"} />;
+  return (
+    <StaffLoginForm initialRole={role === "doctor" ? "doctor" : "admin"} />
+  );
 }

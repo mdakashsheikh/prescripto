@@ -44,7 +44,10 @@ export function Navbar() {
         <Image className="w-44" src={logo} alt="Prescripto" priority />
       </Link>
 
-      <nav className="hidden md:flex items-start gap-5 font-medium">
+      <nav
+        aria-label="Main"
+        className="hidden md:flex items-start gap-5 font-medium"
+      >
         {links.map(({ href, label }) => (
           <Link key={href} href={href}>
             <span className="block py-1">{label}</span>
@@ -103,11 +106,17 @@ export function Navbar() {
           <div className="md:hidden fixed inset-0 z-20 bg-white">
             <div className="flex items-center justify-between px-5 py-6">
               <Image className="w-36" src={logo} alt="Prescripto" />
-              <button onClick={() => setShowMenu(false)} aria-label="Close menu">
+              <button
+                onClick={() => setShowMenu(false)}
+                aria-label="Close menu"
+              >
                 <Image className="w-7" src={cross} alt="" />
               </button>
             </div>
-            <nav className="flex flex-col items-center gap-2 mt-5 px-5 text-lg font-medium">
+            <nav
+              aria-label="Main"
+              className="flex flex-col items-center gap-2 mt-5 px-5 text-lg font-medium"
+            >
               {links.map(({ href, label }) => (
                 <Link
                   key={href}

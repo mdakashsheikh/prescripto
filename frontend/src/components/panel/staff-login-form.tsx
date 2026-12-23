@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, showError } from "@/lib/api";
@@ -27,48 +28,58 @@ export function StaffLoginForm({ initialRole }: { initialRole: StaffRole }) {
   };
 
   return (
-    <form onSubmit={submit} className="min-h-[80vh] flex items-center">
-      <div className="flex flex-col gap-3 m-auto items-start p-8 min-w-[340px] sm:min-w-96 border rounded-lg text-[#5E5E5E] text-sm shadow-lg">
-        <h1 className="text-2xl font-semibold m-auto">
-          <span className="text-primary capitalize">{role}</span> Login
-        </h1>
-        <label className="w-full">
-          Email
-          <input
-            name="email"
-            type="email"
-            autoComplete="username"
-            className={input}
-            required
-          />
-        </label>
-        <label className="w-full">
-          Password
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            className={input}
-            required
-          />
-        </label>
-        <button
-          disabled={busy}
-          className="bg-primary text-white w-full py-2 rounded-md text-base"
-        >
-          Login
-        </button>
-        <p>
-          <span className="capitalize">{other}</span> Login{" "}
+    <main className="min-h-[80vh] flex items-center">
+      <form onSubmit={submit} className="m-auto">
+        <div className="flex flex-col gap-3 items-start p-8 min-w-[340px] sm:min-w-96 border rounded-lg text-[#5E5E5E] text-sm shadow-lg">
+          <h1 className="text-2xl font-semibold m-auto">
+            <span className="text-primary capitalize">{role}</span> Login
+          </h1>
+          <label className="w-full">
+            Email
+            <input
+              name="email"
+              type="email"
+              autoComplete="username"
+              className={input}
+              required
+            />
+          </label>
+          <label className="w-full">
+            Password
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              className={input}
+              required
+            />
+          </label>
           <button
-            type="button"
-            className="text-primary underline"
-            onClick={() => setRole(other)}
+            disabled={busy}
+            className="bg-primary text-white w-full py-2 rounded-md text-base"
           >
-            Click here
+            Login
           </button>
-        </p>
-      </div>
-    </form>
+          {role === "doctor" && (
+            <Link
+              href="/forgot-password?account=doctor"
+              className="text-primary underline"
+            >
+              Forgot your password?
+            </Link>
+          )}
+          <p>
+            <span className="capitalize">{other}</span> Login{" "}
+            <button
+              type="button"
+              className="text-primary underline"
+              onClick={() => setRole(other)}
+            >
+              Click here
+            </button>
+          </p>
+        </div>
+      </form>
+    </main>
   );
 }

@@ -39,8 +39,12 @@ model Patient {
   dob          DateTime?     @db.Date
   addressLine1 String        @default("")
   addressLine2 String        @default("")
+  /// Set once the link sent to their email was opened
+  verifiedAt   DateTime?     @db.Timestamptz(3)
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
   appointments Appointment[]
+  sessions     Session[]
+  emailTokens  EmailToken[]
 }
 
 model Doctor {
@@ -59,9 +63,69 @@ model Doctor {
   addressLine1 String
   addressLine2 String        @default("")
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  /// Working hours, in minutes after midnight clinic time
+  opensAt      Int           @default(600)
+  closesAt     Int           @default(1260)
+  /// 0 is Sunday
+  workDays     Int[]         @default([0, 1, 2, 3, 4, 5, 6])
+  /// Removed by the admin; kept because past appointments refer to it
+  archivedAt   DateTime?     @db.Timestamptz(3)
   appointments Appointment[]
+  daysOff      DayOff[]
+  sessions     Session[]
+  emailTokens  EmailToken[]
 
   @@index([speciality])
+}
+
+model DayOff {
+  doctorId String   @db.Uuid
+  date     DateTime @db.Date
+  doctor   Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@id([doctorId, date])
+}
+
+enum Role {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+/// A login. Only a hash of the cookie is stored, so reading this table is not
+/// enough to log in as someone.
+model Session {
+  tokenHash String   @id
+  role      Role
+  /// Neither is set for the admin, who has no account row
+  patientId String?  @db.Uuid
+  doctorId  String?  @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  patient   Patient? @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor    Doctor?  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([expiresAt])
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+/// A single-use link sent by email
+model EmailToken {
+  tokenHash String            @id
+  purpose   EmailTokenPurpose
+  patientId String?           @db.Uuid
+  doctorId  String?           @db.Uuid
+  expiresAt DateTime          @db.Timestamptz(3)
+  patient   Patient?          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor    Doctor?           @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([doctorId])
 }
 
 model Appointment {
@@ -96,8 +160,11 @@ model Payment {
   amount        Int
   currency      String
   status        PaymentStatus @default(PENDING)
+  refundTries   Int           @default(0)
   createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
   appointment   Appointment   @relation(fields: [appointmentId], references: [id])
 
   @@index([appointmentId])
+  @@index([status])
 }

@@ -25,6 +25,7 @@ export function DoctorBrowser({
           Filters
         </button>
         <nav
+          aria-label="Specialities"
           className={`flex-col gap-4 text-sm text-gray-600 w-full sm:w-auto shrink-0 ${showFilter ? "flex" : "hidden sm:flex"}`}
         >
           {specialities.map(({ name }) => (

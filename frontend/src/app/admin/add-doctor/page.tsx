@@ -1,5 +1,5 @@
-import { AddDoctorForm } from "@/components/panel/add-doctor-form";
+import { DoctorForm } from "@/components/panel/doctor-form";
 
 export default function AddDoctorPage() {
-  return <AddDoctorForm />;
+  return <DoctorForm />;
 }

@@ -1,6 +1,4 @@
 export const SLOT_MINUTES = 30;
-const OPENS_AT = 10 * 60;
-const CLOSES_AT = 21 * 60;
 const DAYS_AHEAD = 7;
 
 export interface Slot {
@@ -12,6 +10,15 @@ export interface Slot {
 export interface SlotDay {
   date: string;
   slots: Slot[];
+}
+
+export interface Schedule {
+  /** Minutes after midnight, clinic time */
+  opensAt: number;
+  closesAt: number;
+  /** 0 is Sunday */
+  workDays: number[];
+  daysOff: { date: Date }[];
 }
 
 /** Calendar date (YYYY-MM-DD) and 24h time (HH:mm) of an instant in a zone. */
@@ -51,14 +58,24 @@ export function fromLocal(date: string, minutes: number, timeZone: string) {
 export function buildSlots(
   now: Date,
   timeZone: string,
+  schedule: Schedule,
   taken: ReadonlySet<number> = new Set(),
 ): SlotDay[] {
   const today = Date.parse(`${toLocal(now, timeZone).date}T00:00:00Z`);
 
+  const off = new Set(
+    schedule.daysOff.map((day) => day.date.toISOString().slice(0, 10)),
+  );
+
   return Array.from({ length: DAYS_AHEAD }, (_, day) => {
-    const date = new Date(today + day * 86_400_000).toISOString().slice(0, 10);
+    const midnight = new Date(today + day * 86_400_000);
+    const date = midnight.toISOString().slice(0, 10);
     const slots: Slot[] = [];
-    for (let at = OPENS_AT; at < CLOSES_AT; at += SLOT_MINUTES) {
+    if (off.has(date) || !schedule.workDays.includes(midnight.getUTCDay())) {
+      return { date, slots };
+    }
+    const lastStart = schedule.closesAt - SLOT_MINUTES;
+    for (let at = schedule.opensAt; at <= lastStart; at += SLOT_MINUTES) {
       const startsAt = fromLocal(date, at, timeZone);
       if (startsAt <= now) continue;
       slots.push({

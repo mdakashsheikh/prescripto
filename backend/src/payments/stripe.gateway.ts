@@ -77,10 +77,18 @@ export class StripeGateway extends PaymentGateway {
   }
 
   async refund(paymentRef: string, idempotencyKey: string) {
-    await this.stripe.refunds.create(
-      { payment_intent: paymentRef },
-      { idempotencyKey },
-    );
+    try {
+      await this.stripe.refunds.create(
+        { payment_intent: paymentRef },
+        { idempotencyKey },
+      );
+    } catch (error) {
+      // E.g. refunded from the Stripe dashboard, or an earlier try got through
+      const done =
+        error instanceof Stripe.errors.StripeError &&
+        error.code === 'charge_already_refunded';
+      if (!done) throw error;
+    }
   }
 
   readWebhook(body: Buffer, signature: string) {

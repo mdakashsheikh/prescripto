@@ -1,0 +1,65 @@
+# Production setup for one server. See "Deploy" in README.md.
+services:
+  database:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: prescripto
+      POSTGRES_USER: prescripto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U prescripto
+      interval: 5s
+      retries: 20
+
+  migrate:
+    build: { context: backend, target: build }
+    command: npm run db:deploy
+    environment: &database-url
+      DATABASE_URL: postgresql://prescripto:${POSTGRES_PASSWORD}@database:5432/prescripto
+    depends_on:
+      database: { condition: service_healthy }
+
+  backend:
+    build: backend
+    restart: unless-stopped
+    env_file: backend/.env.production
+    environment:
+      <<: *database-url
+      WEB_URL: https://${SITE_DOMAIN:?set it in .env}
+      TRUST_PROXY: "true"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  frontend:
+    build: frontend
+    restart: unless-stopped
+    depends_on: [backend]
+
+  # The only service open to the internet; gets HTTPS certificates by itself
+  # and replaces any X-Forwarded-For a visitor made up.
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${SITE_DOMAIN} --to frontend:3000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+    depends_on: [frontend]
+
+  # One dump a day in ./backups, the last 14 days are kept.
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      PGHOST: database
+      PGUSER: prescripto
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["./deploy/backup.sh:/backup.sh:ro", "./backups:/backups"]
+    entrypoint: ["bash", "/backup.sh"]
+    depends_on:
+      database: { condition: service_healthy }
+
+volumes:
+  database:
+  caddy:

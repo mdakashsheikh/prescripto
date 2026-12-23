@@ -3,10 +3,12 @@ import { ConfigService } from '@nestjs/config';
 export interface Env {
   PORT: number;
   DATABASE_URL: string;
-  JWT_SECRET: string;
   ADMIN_EMAIL: string;
   ADMIN_PASSWORD: string;
   WEB_URL: string;
+  TRUST_PROXY: boolean;
+  SMTP_URL: string;
+  MAIL_FROM: string;
   CLINIC_TIMEZONE: string;
   CURRENCY: string;
   CLOUDINARY_NAME: string;
@@ -38,10 +40,12 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const env: Env = {
     PORT: Number(text('PORT', '4000')),
     DATABASE_URL: required('DATABASE_URL'),
-    JWT_SECRET: required('JWT_SECRET', 32),
     ADMIN_EMAIL: required('ADMIN_EMAIL').toLowerCase(),
     ADMIN_PASSWORD: required('ADMIN_PASSWORD', 8),
     WEB_URL: text('WEB_URL', 'http://localhost:3000').replace(/\/$/, ''),
+    TRUST_PROXY: text('TRUST_PROXY') === 'true',
+    SMTP_URL: text('SMTP_URL'),
+    MAIL_FROM: text('MAIL_FROM', 'Prescripto <no-reply@localhost>'),
     CLINIC_TIMEZONE: text('CLINIC_TIMEZONE', 'Asia/Dhaka'),
     CURRENCY: text('CURRENCY', 'usd').toLowerCase(),
     CLOUDINARY_NAME: text('CLOUDINARY_NAME'),

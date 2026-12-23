@@ -94,7 +94,7 @@ export function Booking({ doctorId }: { doctorId: string }) {
       <button
         onClick={book}
         disabled={busy}
-        className="bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6"
+        className="bg-primary text-white text-sm px-14 py-3 rounded-full my-6"
       >
         {busy ? "Booking..." : "Book an appointment"}
       </button>

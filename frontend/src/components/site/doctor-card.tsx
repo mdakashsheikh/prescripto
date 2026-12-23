@@ -17,7 +17,7 @@ export function DoctorCard({ doctor }: { doctor: Doctor }) {
       />
       <div className="p-4">
         <div
-          className={`flex items-center gap-2 text-sm ${doctor.available ? "text-green-600" : "text-gray-500"}`}
+          className={`flex items-center gap-2 text-sm ${doctor.available ? "text-green-700" : "text-gray-500"}`}
         >
           <span
             className={`w-2 h-2 rounded-full ${doctor.available ? "bg-green-500" : "bg-gray-400"}`}

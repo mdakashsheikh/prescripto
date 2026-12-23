@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -12,7 +13,7 @@ import {
 import { AppointmentsService } from '../appointments/appointments.service.js';
 import { Auth, CurrentId } from '../auth/auth.guard.js';
 import { PageQuery } from '../common/page.js';
-import { UpdateDoctorProfileDto } from './doctors.dto.js';
+import { DayOffDto, UpdateDoctorProfileDto } from './doctors.dto.js';
 import { DoctorsService } from './doctors.service.js';
 
 /** Everything here is limited to the logged-in doctor's own records. */
@@ -54,11 +55,21 @@ export class DoctorPanelController {
 
   @Get('profile')
   profile(@CurrentId() id: string) {
-    return this.doctors.get(id);
+    return this.doctors.profile(id);
   }
 
   @Patch('profile')
   update(@CurrentId() id: string, @Body() dto: UpdateDoctorProfileDto) {
-    return this.doctors.update(id, dto);
+    return this.doctors.updateProfile(id, dto);
+  }
+
+  @Post('days-off')
+  addDayOff(@CurrentId() id: string, @Body() { date }: DayOffDto) {
+    return this.doctors.addDayOff(id, date);
+  }
+
+  @Delete('days-off/:date')
+  removeDayOff(@CurrentId() id: string, @Param() { date }: DayOffDto) {
+    return this.doctors.removeDayOff(id, date);
   }
 }

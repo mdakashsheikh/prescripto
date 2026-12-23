@@ -21,7 +21,6 @@ export function PaymentLabel({ payment }: Pick<Appointment, "payment">) {
   return (
     <span
       className={`text-xs border px-2 py-0.5 rounded-full whitespace-nowrap ${failed ? "border-red-500 text-red-600" : "border-primary"}`}
-      title={failed ? "Refund it from the Stripe dashboard" : undefined}
     >
       {paymentText[payment]}
     </span>
@@ -40,7 +39,7 @@ export function AppointmentActions({
 }) {
   const [busy, setBusy] = useState(false);
 
-  const run = async (action: "cancel" | "complete") => {
+  const run = async (action: "cancel" | "complete" | "refund") => {
     const refund = item.payment === "PAID" ? " and refund the patient" : "";
     if (
       action === "cancel" &&
@@ -63,11 +62,24 @@ export function AppointmentActions({
   };
 
   if (item.status === "CANCELLED") {
-    return <span className="text-red-500 text-xs font-medium">Cancelled</span>;
+    return (
+      <span className="text-red-600 text-xs font-medium">
+        Cancelled
+        {role === "admin" && item.payment === "REFUND_FAILED" && (
+          <button
+            disabled={busy}
+            onClick={() => run("refund")}
+            className="block underline text-primary"
+          >
+            Retry refund
+          </button>
+        )}
+      </span>
+    );
   }
   if (item.status === "COMPLETED") {
     return (
-      <span className="text-green-600 text-xs font-medium">Completed</span>
+      <span className="text-green-700 text-xs font-medium">Completed</span>
     );
   }
   return (
@@ -79,7 +91,7 @@ export function AppointmentActions({
       >
         <Image className="w-10" src={cancelIcon} alt="" />
       </button>
-      {role === "doctor" && (
+      {role === "doctor" && item.canComplete && (
         <button
           disabled={busy}
           onClick={() => run("complete")}
