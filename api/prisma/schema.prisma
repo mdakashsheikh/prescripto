@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum AppointmentStatus {
+  BOOKED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  EXPIRED
+  REFUNDING
+  REFUNDED
+  REFUND_FAILED
+}
+
+model Patient {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String
+  email        String        @unique
+  passwordHash String
+  image        String?
+  phone        String?
+  gender       Gender?
+  dob          DateTime?     @db.Date
+  addressLine1 String        @default("")
+  addressLine2 String        @default("")
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  appointments Appointment[]
+}
+
+model Doctor {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String
+  email        String        @unique
+  passwordHash String
+  image        String
+  speciality   String
+  degree       String
+  experience   String
+  about        String
+  available    Boolean       @default(true)
+  /// Whole currency units (not cents)
+  fees         Int
+  addressLine1 String
+  addressLine2 String        @default("")
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  appointments Appointment[]
+
+  @@index([speciality])
+}
+
+model Appointment {
+  id         String            @id @default(uuid()) @db.Uuid
+  patientId  String            @db.Uuid
+  doctorId   String            @db.Uuid
+  startsAt   DateTime          @db.Timestamptz(3)
+  /// Same as startsAt while the slot is held, NULL once cancelled. Postgres
+  /// treats NULLs as distinct, so the unique keys below block double booking
+  /// but let a cancelled slot be booked again.
+  activeSlot DateTime?         @db.Timestamptz(3)
+  /// Doctor's fee when it was booked, in whole currency units
+  amount     Int
+  status     AppointmentStatus @default(BOOKED)
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+  patient    Patient           @relation(fields: [patientId], references: [id])
+  doctor     Doctor            @relation(fields: [doctorId], references: [id])
+  payments   Payment[]
+
+  @@unique([doctorId, activeSlot])
+  @@unique([patientId, activeSlot])
+  @@index([startsAt])
+}
+
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  appointmentId String        @db.Uuid
+  /// Checkout session id at the payment gateway
+  sessionId     String        @unique
+  /// The gateway's id for the captured payment, needed to refund
+  paymentRef    String?
+  amount        Int
+  currency      String
+  status        PaymentStatus @default(PENDING)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  appointment   Appointment   @relation(fields: [appointmentId], references: [id])
+
+  @@index([appointmentId])
+}
