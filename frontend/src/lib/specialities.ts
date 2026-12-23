@@ -5,7 +5,7 @@ import Gynecologist from "@/assets/site/Gynecologist.svg";
 import Neurologist from "@/assets/site/Neurologist.svg";
 import Pediatricians from "@/assets/site/Pediatricians.svg";
 
-// Same names as api/src/common/specialities.ts
+// Same names as backend/src/common/specialities.ts
 export const specialities = [
   { name: "General physician", image: GeneralPhysician },
   { name: "Gynecologist", image: Gynecologist },
