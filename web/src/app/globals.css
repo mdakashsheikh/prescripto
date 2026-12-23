@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-primary: #5f6fff;
+  --font-sans: var(--font-outfit);
+}
+
+@utility grid-cols-auto {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-gray-200);
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.6;
+  }
+}
