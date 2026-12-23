@@ -1,12 +1,25 @@
-import { Body, Controller, Get, HttpCode, Post, Res } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
-import type { Response } from 'express';
-import { LoginDto, RegisterDto, StaffLoginDto } from './auth.dto.js';
-import { Auth, CurrentSession } from './auth.guard.js';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import {
+  EmailTokenDto,
+  ForgotPasswordDto,
+  LoginDto,
+  RegisterDto,
+  ResetPasswordDto,
+  StaffLoginDto,
+} from './auth.dto.js';
+import { FewAttempts } from './rate-limit.js';
+import { Auth, CurrentId, CurrentSession } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
 import { SessionService, type Session } from './session.service.js';
-
-const FewAttempts = () => Throttle({ default: { limit: 10, ttl: 60_000 } });
 
 @Controller()
 export class AuthController {
@@ -38,9 +51,40 @@ export class AuthController {
 
   @HttpCode(200)
   @Post('auth/logout')
-  logout(@Res({ passthrough: true }) res: Response) {
-    this.sessions.end(res, 'patient');
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.sessions.end(req, res, 'patient');
     return { message: 'Logged out' };
+  }
+
+  @FewAttempts()
+  @HttpCode(200)
+  @Post('auth/forgot-password')
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    await this.auth.forgotPassword(dto);
+    return { message: 'If that account exists, we have sent it a link' };
+  }
+
+  @FewAttempts()
+  @HttpCode(200)
+  @Post('auth/reset-password')
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.auth.resetPassword(dto);
+  }
+
+  @HttpCode(200)
+  @Post('auth/verify-email')
+  async verifyEmail(@Body() { token }: EmailTokenDto) {
+    await this.auth.verifyEmail(token);
+    return { message: 'Your email is confirmed' };
+  }
+
+  @FewAttempts()
+  @Auth('patient')
+  @HttpCode(200)
+  @Post('auth/resend-verification')
+  async resend(@CurrentId() id: string) {
+    await this.auth.sendVerification(id);
+    return { message: 'We have sent you a new link' };
   }
 
   @FewAttempts()
@@ -57,8 +101,11 @@ export class AuthController {
 
   @HttpCode(200)
   @Post('staff/logout')
-  staffLogout(@Res({ passthrough: true }) res: Response) {
-    this.sessions.end(res, 'admin');
+  async staffLogout(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.sessions.end(req, res, 'admin');
     return { message: 'Logged out' };
   }
 

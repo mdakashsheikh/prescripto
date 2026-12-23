@@ -4,11 +4,13 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import type { SlotDay } from '../src/common/clinic-time.js';
 import { configureApp } from '../src/configure-app.js';
+import { MailService } from '../src/mail/mail.service.js';
 import {
   type Checkout,
   type CheckoutRequest,
   PaymentGateway,
 } from '../src/payments/payment-gateway.js';
+import { PaymentsService } from '../src/payments/payments.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { ImageStore } from '../src/uploads/image-store.js';
 
@@ -60,6 +62,15 @@ describe('API (e2e)', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
   let gateway: FakeGateway;
+  const mails: { to: string; subject: string; text: string }[] = [];
+  const tokenIn = (subject: string) =>
+    mails.findLast((m) => m.subject === subject)!.text.match(/token=(\S+)/)![1];
+  /** Visits can only be completed once they have started. */
+  const startNow = (id: string) =>
+    prisma.appointment.update({
+      where: { id },
+      data: { startsAt: new Date(Date.now() - 60_000) },
+    });
 
   const agent = () => request.agent(app.getHttpServer());
   type Agent = ReturnType<typeof agent>;
@@ -149,6 +160,11 @@ describe('API (e2e)', () => {
       .useValue(gateway)
       .overrideProvider(ImageStore)
       .useValue({ save: () => Promise.resolve('https://img.test/a.png') })
+      .overrideProvider(MailService)
+      .useValue({
+        send: (to: string, subject: string, text: string) =>
+          mails.push({ to, subject, text }),
+      })
       .compile();
     app = module.createNestApplication<NestExpressApplication>({
       rawBody: true,
@@ -163,6 +179,8 @@ describe('API (e2e)', () => {
     gateway.keys.clear();
     gateway.refunds = [];
     gateway.refundFails = false;
+    mails.length = 0;
+    process.env.RATE_LIMIT = 'off';
     await prisma.payment.deleteMany();
     await prisma.appointment.deleteMany();
     await prisma.patient.deleteMany();
@@ -235,6 +253,176 @@ describe('API (e2e)', () => {
     });
   });
 
+  describe('account security', () => {
+    it('ends the session on logout, even for a copied cookie', async () => {
+      const res = await agent()
+        .post('/api/auth/register')
+        .send({ name: 'P', email: 'p@example.com', password: 'password1' });
+      const cookie = res.headers['set-cookie'][0].split(';')[0];
+      const get = () => agent().get('/api/profile').set('Cookie', cookie);
+      await get().expect(200);
+      await agent().post('/api/auth/logout').set('Cookie', cookie).expect(200);
+      await get().expect(401);
+    });
+
+    it('limits guesses on one account, whatever address they claim', async () => {
+      process.env.RATE_LIMIT = 'on';
+      const codes: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        const res = await agent()
+          .post('/api/auth/login')
+          .set('X-Forwarded-For', `203.0.113.${i}`)
+          .send({ email: 'victim@example.com', password: 'guess' });
+        codes.push(res.status);
+      }
+      expect(codes).toEqual([...Array<number>(10).fill(401), 429, 429]);
+      await agent()
+        .post('/api/auth/login')
+        .send({ email: 'someone-else@example.com', password: 'guess' })
+        .expect(401);
+    });
+
+    it('resets a password once and logs out everywhere', async () => {
+      const client = await patient();
+      const forgot = (email: string) =>
+        agent()
+          .post('/api/auth/forgot-password')
+          .send({ email, account: 'patient' })
+          .expect(200);
+      const known = await forgot('pat@example.com');
+      const unknown = await forgot('nobody@example.com');
+      expect(unknown.body).toEqual(known.body);
+      expect(mails.filter((m) => m.subject.startsWith('Reset'))).toHaveLength(
+        1,
+      );
+
+      const body = {
+        token: tokenIn('Reset your password'),
+        password: 'new-password',
+      };
+      const reset = () => agent().post('/api/auth/reset-password').send(body);
+      const tries = await Promise.all([reset(), reset()]);
+      expect(tries.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 400,
+      ]);
+      await client.get('/api/profile').expect(401);
+      const login = (password: string) =>
+        agent()
+          .post('/api/auth/login')
+          .send({ email: 'pat@example.com', password });
+      await login('password1').expect(401);
+      await login('new-password').expect(200);
+    });
+
+    it('confirms an email, and not with a password link', async () => {
+      const client = await patient();
+      const verify = (token: string) =>
+        agent().post('/api/auth/verify-email').send({ token });
+      await agent()
+        .post('/api/auth/forgot-password')
+        .send({ email: 'pat@example.com', account: 'patient' });
+      await verify(tokenIn('Reset your password')).expect(400);
+      await verify(tokenIn('Confirm your email')).expect(200);
+      const profile = await client.get('/api/profile');
+      expect(profile.body).toMatchObject({ verified: true });
+    });
+
+    it('refuses broken input instead of failing', async () => {
+      await agent()
+        .post('/api/auth/register')
+        .send({ name: 'a\0b', email: 'n@example.com', password: 'password1' })
+        .expect(400);
+      const client = await patient();
+      await client
+        .patch('/api/profile')
+        .field({ name: 'P', dob: '2999-01-01' })
+        .expect(400);
+      const doctorId = await addDoctor();
+      const { startsAt } = await slot(doctorId);
+      await prisma.patient.deleteMany();
+      await client
+        .post('/api/appointments')
+        .send({ doctorId, startsAt })
+        .expect(401);
+    });
+  });
+
+  describe('managing doctors', () => {
+    it('edits a doctor and resets their password', async () => {
+      const id = await addDoctor();
+      const [doc, boss] = [await doctor(), await admin()];
+      const edit = (fields: Record<string, string>) =>
+        boss.patch(`/api/admin/doctors/${id}`).field({
+          name: 'Dr. New',
+          email: 'doc@example.com',
+          speciality: 'Neurologist',
+          degree: 'MBBS',
+          experience: '5 Years',
+          about: 'About',
+          fees: '70',
+          addressLine1: 'Dhaka',
+          ...fields,
+        });
+      const saved = await edit({ password: '' }).expect(200);
+      expect(saved.body).toMatchObject({ name: 'Dr. New', fees: 70 });
+      await doc.get('/api/doctor/profile').expect(200);
+      await edit({ password: 'password2' }).expect(200);
+      await doc.get('/api/doctor/profile').expect(401);
+    });
+
+    it('removes a doctor once nothing is booked', async () => {
+      const id = await addDoctor();
+      const [doc, boss] = [await doctor(), await admin()];
+      const client = await patient();
+      const booking = await book(client, id);
+      const remove = () => boss.delete(`/api/admin/doctors/${id}`);
+      await remove().expect(409);
+      await boss.post(`/api/admin/appointments/${booking}/cancel`).expect(200);
+      await remove().expect(200);
+      await agent().get(`/api/doctors/${id}`).expect(404);
+      await doc.get('/api/doctor/profile').expect(401);
+      expect((await client.get('/api/appointments')).body).toHaveLength(1);
+      await addDoctor(); // the same email can be used again
+    });
+
+    it('follows the hours and days off the doctor sets', async () => {
+      const id = await addDoctor();
+      const doc = await doctor();
+      const hours = (opensAt: number, closesAt: number) =>
+        doc.patch('/api/doctor/profile').send({
+          available: true,
+          fees: 50,
+          about: 'A',
+          addressLine1: 'D',
+          addressLine2: '',
+          opensAt,
+          closesAt,
+          workDays: [0, 1, 2, 3, 4, 5, 6],
+        });
+      await hours(600, 600).expect(400);
+      await hours(545, 600).expect(400);
+      await hours(540, 600).expect(200);
+      const days = async () =>
+        (await agent().get(`/api/doctors/${id}/slots`)).body as SlotDay[];
+      const tomorrow = (await days())[1];
+      expect(tomorrow.slots.map((s) => s.time)).toEqual(['09:00', '09:30']);
+
+      await doc
+        .post('/api/doctor/days-off')
+        .send({ date: tomorrow.date })
+        .expect(201);
+      expect((await days())[1].slots).toEqual([]);
+      await (
+        await patient()
+      )
+        .post('/api/appointments')
+        .send({ doctorId: id, startsAt: tomorrow.slots[0].startsAt })
+        .expect(400);
+      await doc.delete(`/api/doctor/days-off/${tomorrow.date}`).expect(200);
+      expect((await days())[1].slots).toHaveLength(2);
+    });
+  });
+
   describe('doctors', () => {
     it('lists doctors without private fields', async () => {
       const id = await addDoctor();
@@ -270,6 +458,54 @@ describe('API (e2e)', () => {
   });
 
   describe('booking', () => {
+    it('allows five upcoming appointments, even when booked at once', async () => {
+      const doctorId = await addDoctor();
+      const client = await patient();
+      const slots = await Promise.all(
+        [0, 1, 2, 3, 4, 5, 6].map((i) => slot(doctorId, i)),
+      );
+      const results = await Promise.all(
+        slots.map(({ startsAt }) =>
+          client.post('/api/appointments').send({ doctorId, startsAt }),
+        ),
+      );
+      expect(results.filter((r) => r.status === 201)).toHaveLength(5);
+      expect(results.filter((r) => r.status === 409)).toHaveLength(2);
+    });
+
+    it('emails both sides when booked and cancelled', async () => {
+      const client = await patient();
+      const id = await book(client, await addDoctor());
+      await client.post(`/api/appointments/${id}/cancel`).expect(200);
+      const about = mails.filter((m) => m.subject.startsWith('Appointment'));
+      expect(about.map((m) => [m.to, m.subject.split(':')[0]])).toEqual([
+        ['pat@example.com', 'Appointment booked'],
+        ['doc@example.com', 'Appointment booked'],
+        ['pat@example.com', 'Appointment cancelled'],
+        ['doc@example.com', 'Appointment cancelled'],
+      ]);
+    });
+
+    it('stores the real instant', async () => {
+      const doctorId = await addDoctor();
+      const { startsAt } = await slot(doctorId);
+      await book(await patient(), doctorId);
+      const [row] = await prisma.$queryRaw<{ at: string }[]>`
+        SELECT to_char("startsAt" AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at FROM "Appointment"`;
+      expect(row.at).toBe(startsAt);
+    });
+
+    it('cannot be completed before it starts', async () => {
+      const id = await book(await patient(), await addDoctor());
+      const doc = await doctor();
+      const complete = () =>
+        doc.post(`/api/doctor/appointments/${id}/complete`);
+      await complete().expect(409);
+      await startNow(id);
+      await complete().expect(200);
+    });
+
     it('gives a slot to only one of several simultaneous patients', async () => {
       const doctorId = await addDoctor();
       const { startsAt } = await slot(doctorId);
@@ -387,6 +623,45 @@ describe('API (e2e)', () => {
       expect(list.body).toMatchObject({
         items: [{ status: 'CANCELLED', payment: 'REFUND_FAILED' }],
       });
+      const retry = () => boss.post(`/api/admin/appointments/${id}/refund`);
+      await retry().expect(409);
+      gateway.refundFails = false;
+      await retry().expect(200);
+      await retry().expect(409);
+      expect(gateway.refunds).toEqual([`pi_${session}`]);
+    });
+
+    it('is recovered after a crash or a missed webhook', async () => {
+      const client = await patient();
+      const doctorId = await addDoctor();
+      const [paid, stuck] = [
+        await book(client, doctorId, 0),
+        await book(client, doctorId, 1),
+      ];
+      const [missed, crashed] = [
+        await checkout(client, paid),
+        await checkout(client, stuck),
+      ];
+      gateway.pay(missed); // and its webhook never came
+      gateway.pay(crashed);
+      await prisma.appointment.update({
+        where: { id: stuck },
+        data: { status: 'CANCELLED', activeSlot: null },
+      });
+      await prisma.payment.update({
+        where: { sessionId: crashed },
+        data: { status: 'REFUNDING', paymentRef: `pi_${crashed}` },
+      });
+      const payments = app.get(PaymentsService);
+      await payments.recover(); // too recent to touch
+      expect(gateway.refunds).toEqual([]);
+      const later = new Date(Date.now() + 1000);
+      await Promise.all([payments.recover(later), payments.recover(later)]);
+      const rows = await prisma.payment.findMany();
+      const status = (s: string) => rows.find((r) => r.sessionId === s)?.status;
+      expect(status(missed)).toBe('PAID');
+      expect(status(crashed)).toBe('REFUNDED');
+      expect(gateway.refunds).toEqual([`pi_${crashed}`]);
     });
 
     it('page is closed once the doctor completes the visit', async () => {
@@ -394,6 +669,7 @@ describe('API (e2e)', () => {
       const id = await book(client, await addDoctor());
       const session = await checkout(client, id);
       const doc = await doctor();
+      await startNow(id);
       await doc.post(`/api/doctor/appointments/${id}/complete`).expect(200);
       expect(gateway.sessions.get(session)?.state).toBe('expired');
       const stats = await doc.get('/api/doctor/dashboard').expect(200);

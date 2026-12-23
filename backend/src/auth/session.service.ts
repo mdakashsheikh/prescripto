@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import type { CookieOptions, Request, Response } from 'express';
+import type { Role as DbRole } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { hashToken, newToken } from './token.js';
 
 export type Role = 'patient' | 'doctor' | 'admin';
 export interface Session {
@@ -8,11 +11,11 @@ export interface Session {
   role: Role;
 }
 
-const HOUR = 3600;
+const HOUR = 3_600_000;
 const cookieFor = (role: Role) =>
   role === 'patient'
-    ? { name: 'patient_session', seconds: 7 * 24 * HOUR }
-    : { name: 'staff_session', seconds: 12 * HOUR };
+    ? { name: 'patient_session', lifetime: 7 * 24 * HOUR }
+    : { name: 'staff_session', lifetime: 12 * HOUR };
 
 const options: CookieOptions = {
   httpOnly: true,
@@ -23,24 +26,38 @@ const options: CookieOptions = {
 };
 
 /**
- * Logins live in httpOnly cookies, so page scripts cannot read the token.
- * Patients and staff have separate cookies and can be logged in side by side.
+ * Logins live in the database, so logging out or changing the password ends
+ * them at once. Patients and staff have separate cookies and can be logged in
+ * side by side.
  */
 @Injectable()
 export class SessionService {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async start(res: Response, session: Session) {
-    const { name, seconds } = cookieFor(session.role);
-    const token = await this.jwt.signAsync(
-      { role: session.role },
-      { subject: session.id, expiresIn: seconds },
-    );
-    res.cookie(name, token, { ...options, maxAge: seconds * 1000 });
+  async start(res: Response, { id, role }: Session) {
+    const { name, lifetime } = cookieFor(role);
+    const token = newToken();
+    await this.prisma.session.create({
+      data: {
+        tokenHash: hashToken(token),
+        role: role.toUpperCase() as DbRole,
+        patientId: role === 'patient' ? id : null,
+        doctorId: role === 'doctor' ? id : null,
+        expiresAt: new Date(Date.now() + lifetime),
+      },
+    });
+    res.cookie(name, token, { ...options, maxAge: lifetime });
   }
 
-  end(res: Response, role: Role) {
-    res.clearCookie(cookieFor(role).name, options);
+  async end(req: Request, res: Response, role: Role) {
+    const { name } = cookieFor(role);
+    const token = (req.cookies as Record<string, unknown>)[name];
+    if (typeof token === 'string') {
+      await this.prisma.session.deleteMany({
+        where: { tokenHash: hashToken(token) },
+      });
+    }
+    res.clearCookie(name, options);
   }
 
   async read(req: Request, roles: Role[]): Promise<Session | null> {
@@ -48,17 +65,21 @@ export class SessionService {
     for (const name of new Set(roles.map((role) => cookieFor(role).name))) {
       const token = cookies[name];
       if (typeof token !== 'string') continue;
-      try {
-        const claims = await this.jwt.verifyAsync<{ sub: string; role: Role }>(
-          token,
-        );
-        if (roles.includes(claims.role)) {
-          return { id: claims.sub, role: claims.role };
-        }
-      } catch {
-        // Expired or tampered with: same as not logged in.
+      const session = await this.prisma.session.findUnique({
+        where: { tokenHash: hashToken(token), expiresAt: { gt: new Date() } },
+      });
+      const role = session?.role.toLowerCase() as Role | undefined;
+      if (session && role && roles.includes(role)) {
+        return { id: session.patientId ?? session.doctorId ?? 'admin', role };
       }
     }
     return null;
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  async removeExpired() {
+    const where = { expiresAt: { lt: new Date() } };
+    await this.prisma.session.deleteMany({ where });
+    await this.prisma.emailToken.deleteMany({ where });
   }
 }

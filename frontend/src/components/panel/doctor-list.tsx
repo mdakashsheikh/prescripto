@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { toast } from "react-toastify";
 import { api, showError, useApi } from "@/lib/api";
 import type { Doctor } from "@/lib/types";
@@ -15,6 +16,17 @@ export function DoctorList() {
         body: { available },
       });
       toast.success("Availability changed");
+    } catch (reason) {
+      showError(reason);
+    }
+    reload();
+  };
+
+  const remove = async (doctor: Doctor) => {
+    if (!confirm(`Remove ${doctor.name}? This cannot be undone.`)) return;
+    try {
+      await api(`/admin/doctors/${doctor.id}`, { method: "DELETE" });
+      toast.success("Doctor removed");
     } catch (reason) {
       showError(reason);
     }
@@ -53,6 +65,20 @@ export function DoctorList() {
                 />
                 Available
               </label>
+              <div className="mt-3 flex gap-4 text-sm">
+                <Link
+                  href={`/admin/doctors/${doctor.id}`}
+                  className="text-primary underline"
+                >
+                  Edit
+                </Link>
+                <button
+                  onClick={() => remove(doctor)}
+                  className="text-red-600 underline"
+                >
+                  Remove
+                </button>
+              </div>
             </div>
           </div>
         ))}

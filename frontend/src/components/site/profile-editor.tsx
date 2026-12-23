@@ -61,9 +61,30 @@ export function ProfileEditor() {
     />
   );
 
+  const resend = async () => {
+    try {
+      const { message } = await api<{ message: string }>(
+        "/auth/resend-verification",
+        // The email only lets the server count tries per account
+        { method: "POST", body: { email: patient.email } },
+      );
+      toast.success(message);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
   if (!isEdit) {
     return (
       <div className="max-w-lg flex flex-col gap-2 text-sm">
+        {!patient.verified && (
+          <p className="bg-amber-50 border border-amber-300 text-amber-900 rounded p-3 mb-2">
+            Please confirm your email with the link we sent you.{" "}
+            <button onClick={resend} className="underline">
+              Send it again
+            </button>
+          </p>
+        )}
         {photo}
         <h1 className="font-medium text-3xl text-neutral-800 mt-4">
           {patient.name}
@@ -189,6 +210,8 @@ export function ProfileEditor() {
           id="dob"
           name="dob"
           type="date"
+          min="1900-01-01"
+          max={new Date().toISOString().slice(0, 10)}
           defaultValue={patient.dob ?? ""}
           className={field}
         />

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, showError } from "@/lib/api";
@@ -78,6 +79,11 @@ export function LoginForm({ next }: { next: string }) {
         >
           {title}
         </button>
+        {!isSignUp && (
+          <Link href="/forgot-password" className="text-primary underline">
+            Forgot your password?
+          </Link>
+        )}
         <p>
           {isSignUp ? "Already have an account? " : "Create a new account? "}
           <button

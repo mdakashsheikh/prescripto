@@ -4,12 +4,22 @@ import Image from "next/image";
 import { useState } from "react";
 import { toast } from "react-toastify";
 import { api, showError, useApi } from "@/lib/api";
-import type { Doctor } from "@/lib/types";
+import { DaysOff } from "./days-off";
+import type { DoctorSelf } from "@/lib/types";
+
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const halfHours = Array.from({ length: 49 }, (_, i) => i * 30);
+const clock = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${minutes % 60 ? "30" : "00"}`;
 
 const input = "border rounded px-3 py-2 w-full";
 
 export function DoctorProfile() {
-  const { data: doctor, error, setData } = useApi<Doctor>("/doctor/profile");
+  const {
+    data: doctor,
+    error,
+    setData,
+  } = useApi<DoctorSelf>("/doctor/profile");
   const [busy, setBusy] = useState(false);
   if (!doctor) {
     return <p className="text-gray-500">{error?.message ?? "Loading..."}</p>;
@@ -20,7 +30,7 @@ export function DoctorProfile() {
     const form = new FormData(event.currentTarget);
     setBusy(true);
     try {
-      const saved = await api<Doctor>("/doctor/profile", {
+      const saved = await api<DoctorSelf>("/doctor/profile", {
         method: "PATCH",
         body: {
           about: form.get("about"),
@@ -28,6 +38,9 @@ export function DoctorProfile() {
           addressLine1: form.get("addressLine1"),
           addressLine2: form.get("addressLine2"),
           available: form.has("available"),
+          opensAt: Number(form.get("opensAt")),
+          closesAt: Number(form.get("closesAt")),
+          workDays: form.getAll("workDays").map(Number),
         },
       });
       setData(saved);
@@ -40,10 +53,7 @@ export function DoctorProfile() {
   };
 
   return (
-    <form
-      onSubmit={save}
-      className="flex flex-col gap-4 max-w-3xl text-gray-600"
-    >
+    <div className="flex flex-col gap-4 max-w-3xl text-gray-600">
       <Image
         className="bg-primary/80 w-full sm:max-w-64 rounded-lg"
         src={doctor.image}
@@ -51,7 +61,10 @@ export function DoctorProfile() {
         height={512}
         alt=""
       />
-      <div className="border rounded-lg p-8 bg-white flex flex-col gap-4 text-sm">
+      <form
+        onSubmit={save}
+        className="border rounded-lg p-8 bg-white flex flex-col gap-4 text-sm"
+      >
         <div>
           <h1 className="text-3xl font-medium text-gray-700">{doctor.name}</h1>
           <p className="mt-1">
@@ -100,6 +113,34 @@ export function DoctorProfile() {
             className={input}
           />
         </label>
+        <div className="flex gap-4">
+          {(["opensAt", "closesAt"] as const).map((name) => (
+            <label key={name} className="flex-1">
+              {name === "opensAt" ? "Opens at" : "Closes at"}
+              <select name={name} defaultValue={doctor[name]} className={input}>
+                {halfHours.map((minutes) => (
+                  <option key={minutes} value={minutes}>
+                    {clock(minutes)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+        <fieldset className="flex flex-wrap gap-4">
+          <legend>Work days</legend>
+          {weekdays.map((label, day) => (
+            <label key={day} className="flex items-center gap-1">
+              <input
+                name="workDays"
+                type="checkbox"
+                value={day}
+                defaultChecked={doctor.workDays.includes(day)}
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
         <label className="flex items-center gap-2 w-fit">
           <input
             name="available"
@@ -114,7 +155,8 @@ export function DoctorProfile() {
         >
           {busy ? "Saving..." : "Save"}
         </button>
-      </div>
-    </form>
+      </form>
+      <DaysOff days={doctor.daysOff} onChange={setData} />
+    </div>
   );
 }

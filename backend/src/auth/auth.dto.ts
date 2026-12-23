@@ -37,6 +37,29 @@ export class RegisterDto {
   password: string;
 }
 
+export class ForgotPasswordDto {
+  @NormalizeEmail()
+  @IsEmail({}, { message: 'Please enter a valid email' })
+  email: string;
+
+  @IsIn(['patient', 'doctor'])
+  account: 'patient' | 'doctor';
+}
+
+export class EmailTokenDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  token: string;
+}
+
+export class ResetPasswordDto extends EmailTokenDto {
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @MaxLength(72)
+  password: string;
+}
+
 export class StaffLoginDto extends LoginDto {
   @IsIn(['admin', 'doctor'])
   role: 'admin' | 'doctor';

@@ -34,21 +34,55 @@ If the API is not on `http://localhost:4000`, set `API_URL` in `frontend/.env.lo
 before building. The browser only calls the Next.js site, which passes `/api/*`
 on to NestJS.
 
-## Pictures and payment
+## Pictures, payment and email
 
 - **Pictures** (adding a doctor, profile pictures) need the `CLOUDINARY_*` keys.
 - **Online payment** uses Stripe Checkout and needs `STRIPE_SECRET_KEY`. Also
   add a webhook to `https://<your site>/api/payments/webhook` for the
   `checkout.session.*` events and put its secret in `STRIPE_WEBHOOK_SECRET`.
   Locally: `stripe listen --forward-to localhost:4000/api/payments/webhook`.
-- Cancelling a paid appointment refunds it. If a refund fails, the admin sees
-  "Refund failed" and has to refund it from the Stripe dashboard.
+- Cancelling a paid appointment refunds it. If that fails, the admin sees
+  "Refund failed" with a button to try again. Every five minutes the backend
+  finishes refunds that were interrupted and looks up payments it missed.
 - To use another gateway, implement `PaymentGateway`
   (`backend/src/payments/payment-gateway.ts`) and swap it in `payments.module.ts`.
+
+- **Email** (confirming an address, password links, bookings) needs `SMTP_URL`
+  and `MAIL_FROM`. Without them, emails are printed in the backend's terminal
+  during development and not sent at all in production.
+
+## Rules
+
+- A patient can have five upcoming appointments (`MAX_UPCOMING`).
+- A visit can be completed only once it has started.
+- Doctors set their own hours, work days and days off in their profile.
+- Logging out or changing a password ends the login on the server.
+- Login and password links allow 10 tries per account in 15 minutes.
 
 ## Checks
 
 ```sh
 cd backend && npm run typecheck && npm run lint && npm test && npm run test:e2e
-cd frontend && npm run lint && npm run build
+cd frontend && npm run typecheck && npm run lint
+TEST_DATABASE_URL=postgresql://USER@localhost:5432/prescripto_test npm run test:browser
 ```
+
+The last one starts its own servers and opens Chrome. It and `test:e2e` both
+empty `prescripto_test`, so run them one after the other. GitHub runs all of
+this on every pull request.
+
+## Deploy
+
+On a server with Docker, whose domain already points to it:
+
+```sh
+cp .env.example .env                                  # domain, database password
+cp backend/.env.example backend/.env.production       # admin login and keys
+docker compose up -d --build
+```
+
+- The database is saved to `backups/` every day and kept for 14 days. Copy that
+  folder to another machine too. To restore one:
+  `docker compose exec -T database pg_restore -U prescripto -d prescripto --clean --if-exists < backups/FILE.dump`
+- Without this setup, put a proxy in front that overwrites `X-Forwarded-For`,
+  set `TRUST_PROXY=true`, and don't expose the backend's port.

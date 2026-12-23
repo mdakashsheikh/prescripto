@@ -114,12 +114,12 @@ export function MyAppointments() {
               </button>
             )}
             {item.status === "CANCELLED" && (
-              <p className="text-sm text-center py-2 border border-red-400 rounded text-red-500">
+              <p className="text-sm text-center py-2 border border-red-400 rounded text-red-600">
                 Appointment cancelled
               </p>
             )}
             {item.status === "COMPLETED" && (
-              <p className="text-sm text-center py-2 border border-green-500 rounded text-green-600">
+              <p className="text-sm text-center py-2 border border-green-500 rounded text-green-700">
                 Completed
               </p>
             )}

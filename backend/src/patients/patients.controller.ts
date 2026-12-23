@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -73,6 +74,7 @@ const profileFields = {
   dob: true,
   addressLine1: true,
   addressLine2: true,
+  verifiedAt: true,
 } satisfies Prisma.PatientSelect;
 
 @Auth('patient')
@@ -90,8 +92,10 @@ export class PatientsController {
       select: profileFields,
     });
     if (!patient) throw new UnauthorizedException('Please log in again');
+    const { verifiedAt, ...rest } = patient;
     return {
-      ...patient,
+      ...rest,
+      verified: verifiedAt !== null,
       dob: patient.dob?.toISOString().slice(0, 10) ?? null,
     };
   }
@@ -105,6 +109,9 @@ export class PatientsController {
     @Body() { dob, ...dto }: UpdateProfileDto,
     @UploadedFile() file?: Express.Multer.File,
   ) {
+    if (dob && (new Date(dob) > new Date() || dob < '1900')) {
+      throw new BadRequestException('Please enter a valid birthday');
+    }
     const image = file && (await this.images.save(file.buffer));
     await this.prisma.patient.updateMany({
       where: { id },

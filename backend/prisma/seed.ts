@@ -15,9 +15,12 @@ const doctors = JSON.parse(
 ) as Omit<Prisma.DoctorCreateManyInput, 'passwordHash'>[];
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  adapter: new PrismaPg({
+    connectionString: process.env.DATABASE_URL,
+    options: '-c TimeZone=UTC',
+  }),
 });
-const password = randomBytes(6).toString('hex');
+const password = process.env.SEED_PASSWORD || randomBytes(6).toString('hex');
 const passwordHash = await bcrypt.hash(password, 10);
 
 const { count } = await prisma.doctor.createMany({

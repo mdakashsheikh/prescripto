@@ -43,7 +43,7 @@ export function Dashboard({ role }: { role: StaffRole }) {
             <Image className="w-14" src={icon} alt="" />
             <div>
               <p className="text-xl font-semibold text-gray-600">{value}</p>
-              <p className="text-gray-400">{label}</p>
+              <p className="text-gray-500">{label}</p>
             </div>
           </div>
         ))}

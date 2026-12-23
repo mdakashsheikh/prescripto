@@ -13,6 +13,17 @@ export interface Doctor {
   addressLine2: string;
 }
 
+/** What a doctor sees and edits about themselves */
+export interface DoctorSelf extends Doctor {
+  /** Minutes after midnight, clinic time */
+  opensAt: number;
+  closesAt: number;
+  /** 0 is Sunday */
+  workDays: number[];
+  /** YYYY-MM-DD */
+  daysOff: string[];
+}
+
 export interface SlotDay {
   date: string;
   slots: { startsAt: string; time: string; available: boolean }[];
@@ -29,6 +40,7 @@ export interface Profile {
   dob: string | null;
   addressLine1: string;
   addressLine2: string;
+  verified: boolean;
 }
 
 export interface Appointment {
@@ -41,6 +53,7 @@ export interface Appointment {
   currency: string;
   payment: "UNPAID" | "PAID" | "REFUNDING" | "REFUNDED" | "REFUND_FAILED";
   canCancel: boolean;
+  canComplete: boolean;
   doctor: Pick<
     Doctor,
     "id" | "name" | "image" | "speciality" | "addressLine1" | "addressLine2"

@@ -59,9 +59,7 @@ export function AppointmentTable({ role }: { role: StaffRole }) {
         </table>
         {!data?.items.length && (
           <p className="px-4 py-6 text-gray-500">
-            {data
-              ? "No appointments yet."
-              : (error?.message ?? "Loading...")}
+            {data ? "No appointments yet." : (error?.message ?? "Loading...")}
           </p>
         )}
       </div>

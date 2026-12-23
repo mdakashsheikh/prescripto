@@ -4,3 +4,4 @@ coverage
 .env
 *.tsbuildinfo
 src/generated
+dist-browser-tests
